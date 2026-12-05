@@ -7,7 +7,14 @@ const app = express();
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server });
 
+const fs = require('fs');
 app.use(express.static(path.join(__dirname, 'public')));
+app.use(express.static(__dirname));
+app.get('/', (req, res) => {
+  const inPublic = path.join(__dirname, 'public', 'index.html');
+  const inRoot = path.join(__dirname, 'index.html');
+  res.sendFile(fs.existsSync(inPublic) ? inPublic : inRoot);
+});
 
 const BOARD_SIZE = 11;
 const CENTER = { r: 5, c: 5 };
