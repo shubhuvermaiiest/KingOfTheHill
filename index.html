@@ -1,0 +1,2323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>King of the Hill — 4-Player 11×11 Strategy Board Game</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+
+    :root {
+      --bg-app: #0f1014;
+      --bg-panel: #16181e;
+      --bg-card: #1d2028;
+      --border-subtle: #282c37;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: var(--bg-app);
+      color: #f1f5f9;
+      min-height: 100dvh;
+      overflow-x: hidden;
+      overscroll-behavior: none;
+    }
+
+    body {
+      padding-bottom: env(safe-area-inset-bottom, 0px);
+    }
+
+    button {
+      touch-action: manipulation;
+    }
+
+    .board-frame {
+      background: #14161b;
+      border: 1px solid #262934;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    }
+
+    .panel-card {
+      background: var(--bg-panel);
+      border: 1px solid var(--border-subtle);
+    }
+
+    .side-dock {
+      background: #171920;
+      border: 1.5px solid #262a35;
+      transition: border-color 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease;
+    }
+
+    .side-dock.inactive-dock {
+      opacity: 0.62;
+    }
+
+    .side-dock.eliminated-dock {
+      opacity: 0.35;
+      filter: grayscale(0.75);
+    }
+
+    .dock-btn {
+      transition: background-color 0.14s ease, border-color 0.14s ease, transform 0.1s ease, color 0.14s ease;
+    }
+
+    .dock-btn:active:not(:disabled) {
+      transform: scale(0.95);
+    }
+
+    .dock-btn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    .btn-control {
+      transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.1s ease, color 0.15s ease;
+    }
+
+    .btn-control:active:not(:disabled) {
+      transform: scale(0.96);
+    }
+
+    /* Tabletop rotation mode for 4-player flat-on-table mobile play */
+    .tabletop-mode #dock-2 {
+      transform: rotate(180deg);
+    }
+    .tabletop-mode #dock-1 .dock-inner {
+      transform: rotate(90deg);
+    }
+    .tabletop-mode #dock-3 .dock-inner {
+      transform: rotate(-90deg);
+    }
+
+    .toast-enter {
+      animation: toastSlide 0.22s ease-out forwards;
+    }
+
+    @keyframes toastSlide {
+      from {
+        opacity: 0;
+        transform: translate(-50%, 8px);
+      }
+      to {
+        opacity: 1;
+        transform: translate(-50%, 0);
+      }
+    }
+
+    canvas {
+      display: block;
+      touch-action: none;
+      user-select: none;
+    }
+  </style>
+</head>
+<body class="flex flex-col min-h-[100dvh]">
+
+  <!-- Compact Top Header (optimized for 6.5" mobile & desktop) -->
+  <header class="w-full border-b border-[#232631] bg-[#13151b]/95 backdrop-blur sticky top-0 z-20 shrink-0">
+    <div class="max-w-7xl mx-auto px-2 sm:px-4 h-12 flex items-center justify-between gap-1.5">
+      <div class="flex items-center gap-2 min-w-0">
+        <div class="w-7 h-7 rounded-lg bg-[#2a2d38] border border-[#3a3e4d] flex items-center justify-center shrink-0">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" class="text-white">
+            <path d="M3 18h18v2H3v-2zm0-2l2-9 5 4 2-6 2 6 5-4 2 9H3z"/>
+          </svg>
+        </div>
+        <div class="min-w-0 hidden xs:block sm:block">
+          <h1 class="text-xs sm:text-sm font-bold tracking-tight text-white truncate leading-tight">King of the Hill</h1>
+          <p class="text-[10px] text-slate-400 hidden md:block leading-tight">11×11 · 4-Player Race to the Crown</p>
+        </div>
+      </div>
+
+      <!-- Turn & Live Timer Pill -->
+      <div class="flex items-center gap-1.5">
+        <div class="flex items-center gap-1 px-2 py-1 rounded-lg bg-[#1c1f28] border border-[#2b2f3c] text-[11px] font-semibold text-slate-300">
+          <span class="text-slate-500 hidden sm:inline">Turn</span>
+          <span id="turnCounter" class="text-white tabular-nums">0/400</span>
+        </div>
+
+        <div id="timerPill" class="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-[#1c1f28] border border-[#2b2f3c] text-[11px] font-bold tabular-nums">
+          <span id="activeDot" class="w-2 h-2 rounded-full bg-red-500 shrink-0"></span>
+          <span id="timerText" class="text-white min-w-[2.1rem] text-right">20.0s</span>
+        </div>
+      </div>
+
+      <!-- Utility Controls -->
+      <div class="flex items-center gap-1">
+        <button id="btnTabletop" type="button" title="Toggle Tabletop Rotation (for 4P around phone)" class="btn-control h-8 px-2 rounded-lg bg-[#1c1f28] hover:bg-[#252936] border border-[#2b2f3c] text-[11px] font-medium text-slate-300 flex items-center gap-1">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+          <span class="hidden md:inline">Flip</span>
+        </button>
+
+        <button id="btnPause" type="button" title="Pause / Resume (P)" class="btn-control h-8 px-2 rounded-lg bg-[#1c1f28] hover:bg-[#252936] border border-[#2b2f3c] text-[11px] font-medium text-slate-200 flex items-center gap-1">
+          <svg id="iconPause" width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>
+          <span class="hidden md:inline" id="pauseLabel">Pause</span>
+        </button>
+
+        <button id="btnSound" type="button" title="Toggle Sound" class="btn-control h-8 w-8 rounded-lg bg-[#1c1f28] hover:bg-[#252936] border border-[#2b2f3c] text-slate-200 flex items-center justify-center">
+          <svg id="iconSoundOn" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+          <svg id="iconSoundOff" class="hidden" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
+        </button>
+
+        <button id="btnMobileLog" type="button" title="Move Log" class="lg:hidden btn-control h-8 px-2 rounded-lg bg-[#1c1f28] hover:bg-[#252936] border border-[#2b2f3c] text-[11px] font-medium text-slate-200">
+          Log
+        </button>
+
+        <button id="btnRules" type="button" class="btn-control h-8 px-2 rounded-lg bg-[#1c1f28] hover:bg-[#252936] border border-[#2b2f3c] text-[11px] font-medium text-slate-200">
+          Rules
+        </button>
+
+        <button id="btnOnline" type="button" class="btn-control h-8 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-[11px] font-semibold text-white">
+          Online
+        </button>
+
+        <button id="btnSetup" type="button" class="btn-control h-8 px-2.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-[11px] font-semibold text-white">
+          New
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace: 4-Sided Tabletop Arena + Desktop Sidebar -->
+  <main class="flex-1 w-full max-w-7xl mx-auto px-1.5 sm:px-4 py-1.5 sm:py-3 flex flex-col lg:flex-row items-center lg:items-stretch justify-center gap-3 overflow-hidden">
+
+    <!-- 4-Sided Tabletop Arena -->
+    <section id="arenaSection" class="w-full flex-1 flex flex-col items-center justify-center min-h-0">
+
+      <!-- Compact Status Strip -->
+      <div class="w-full max-w-[680px] mb-1.5 flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl panel-card text-[11px] sm:text-xs">
+        <div class="flex items-center gap-2 min-w-0">
+          <span id="statusBadge" class="w-2.5 h-2.5 rounded-full shrink-0 bg-red-500"></span>
+          <span id="statusText" class="text-slate-200 font-medium truncate">Red's turn — move pawn or place a barricade</span>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <span id="hoverHint" class="text-[11px] text-slate-400 hidden sm:inline">Tap a highlighted square</span>
+          <label class="flex items-center gap-1 text-[11px] text-slate-400 cursor-pointer select-none">
+            <input id="toggleGuides" type="checkbox" checked class="accent-blue-500 rounded cursor-pointer" />
+            <span>Guides</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- 4-Side Grid: Top (Blue), Middle (Left Green + Board + Right Yellow), Bottom (Red) -->
+      <div id="tabletopGrid" class="w-full max-w-[680px] flex flex-col items-center justify-center gap-1.5 sm:gap-2">
+
+        <!-- TOP EDGE: BLUE (Player ID 2) -->
+        <div id="dock-2" class="side-dock w-full rounded-xl px-2 py-1.5 sm:px-3 sm:py-2"></div>
+
+        <!-- MIDDLE ROW: LEFT (Green ID 1) + BOARD + RIGHT (Yellow ID 3) -->
+        <div class="w-full flex items-stretch justify-center gap-1.5 sm:gap-2">
+
+          <!-- LEFT EDGE: GREEN (Player ID 1) -->
+          <div id="dock-1" class="side-dock w-[50px] sm:w-[68px] shrink-0 rounded-xl p-1 sm:p-1.5 flex flex-col items-center justify-between"></div>
+
+          <!-- CENTER 11x11 BOARD -->
+          <div id="boardContainer" class="board-frame relative flex-1 min-w-0 aspect-square max-w-[520px] rounded-2xl p-1.5 sm:p-2.5 flex items-center justify-center">
+            <canvas id="gameCanvas" class="rounded-xl cursor-pointer"></canvas>
+
+
+
+            <!-- Paused Overlay -->
+            <div id="pauseOverlay" class="hidden absolute inset-0 rounded-2xl bg-black/75 backdrop-blur-sm flex flex-col items-center justify-center gap-3 z-20">
+              <div class="text-lg sm:text-xl font-bold text-white">Game Paused</div>
+              <p class="text-xs text-slate-300">Turn timer is frozen</p>
+              <button id="btnResumeOverlay" type="button" class="btn-control px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-sm font-semibold text-white">
+                Resume Match
+              </button>
+            </div>
+
+            <!-- Toast Notification -->
+            <div id="toastBox" class="hidden pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-30 px-3 py-1.5 rounded-xl bg-[#101218]/95 border border-[#3a3f50] text-[11px] sm:text-xs font-medium text-slate-100 shadow-xl max-w-[92%] text-center"></div>
+          </div>
+
+          <!-- RIGHT EDGE: YELLOW (Player ID 3) -->
+          <div id="dock-3" class="side-dock w-[50px] sm:w-[68px] shrink-0 rounded-xl p-1 sm:p-1.5 flex flex-col items-center justify-between"></div>
+        </div>
+
+        <!-- BOTTOM EDGE: RED (Player ID 0) -->
+        <div id="dock-0" class="side-dock w-full rounded-xl px-2 py-1.5 sm:px-3 sm:py-2"></div>
+      </div>
+    </section>
+
+    <!-- Desktop Right Sidebar: Move Log & Rules -->
+    <aside class="hidden lg:flex w-72 shrink-0 flex-col gap-3">
+      <div class="panel-card rounded-2xl p-3 flex-1 flex flex-col min-h-0">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400">Move Log</h2>
+          <span id="wallCountSummary" class="text-[11px] text-slate-500">0 walls placed</span>
+        </div>
+        <div id="moveLog" class="flex-1 max-h-[380px] overflow-y-auto space-y-1 text-xs pr-1"></div>
+      </div>
+
+      <div class="panel-card rounded-2xl p-3 text-xs text-slate-400 space-y-1.5">
+        <div class="font-semibold text-slate-200">King of the Hill Rules</div>
+        <p>• First to reach the centre crown wins (or closest after 400 turns).</p>
+        <p>• 7 barricades each; never cut any player off from the centre.</p>
+        <p>• Can't jump 2 pawns — sidestep diagonally beside the adjacent pawn.</p>
+        <p>• Timer expires → auto-step toward centre. 2 timeouts in a row = out!</p>
+      </div>
+    </aside>
+  </main>
+
+  <!-- Mobile Move Log Drawer Modal -->
+  <div id="mobileLogModal" class="hidden fixed inset-0 z-40 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-2 sm:p-4">
+    <div class="w-full max-w-md rounded-2xl bg-[#16181f] border border-[#2c303d] shadow-2xl overflow-hidden">
+      <div class="px-4 py-3 border-b border-[#262a35] flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <h2 class="text-sm font-bold text-white">Move Log</h2>
+          <span id="mobileWallSummary" class="text-[11px] text-slate-400">0 walls</span>
+        </div>
+        <button id="closeMobileLog" type="button" class="text-slate-400 hover:text-white p-1.5">✕</button>
+      </div>
+      <div id="mobileMoveLog" class="p-4 h-72 overflow-y-auto space-y-1.5 text-xs"></div>
+    </div>
+  </div>
+
+  <!-- New Game / Setup Modal -->
+  <div id="setupModal" class="hidden fixed inset-0 z-40 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+    <div class="w-full max-w-md rounded-2xl bg-[#16181f] border border-[#2c303d] shadow-2xl overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-[#262a35] flex items-center justify-between">
+        <h2 class="text-base font-bold text-white">New King of the Hill Match</h2>
+        <button id="closeSetupModal" type="button" class="text-slate-400 hover:text-white p-1">✕</button>
+      </div>
+
+      <div class="p-4 sm:p-5 space-y-4 text-sm max-h-[75dvh] overflow-y-auto">
+        <div>
+          <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">Quick Preset</label>
+          <div class="grid grid-cols-3 gap-2">
+            <button id="presetSolo" type="button" class="btn-control px-2 py-2.5 rounded-xl bg-[#1f232e] hover:bg-[#292e3c] border border-[#323747] text-xs font-semibold text-slate-200">1P vs 3 Bots</button>
+            <button id="presetPassPlay" type="button" class="btn-control px-2 py-2.5 rounded-xl bg-[#1f232e] hover:bg-[#292e3c] border border-[#323747] text-xs font-semibold text-slate-200">4P Pass &amp; Play</button>
+            <button id="presetBots" type="button" class="btn-control px-2 py-2.5 rounded-xl bg-[#1f232e] hover:bg-[#292e3c] border border-[#323747] text-xs font-semibold text-slate-200">4 Bots Watch</button>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">Seats</label>
+          <div id="seatConfigList" class="space-y-2"></div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label for="selectTimer" class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">Turn Timer</label>
+            <select id="selectTimer" class="w-full rounded-xl bg-[#1f232e] border border-[#323747] px-3 py-2.5 text-xs font-medium text-white focus:outline-none focus:border-blue-500">
+              <option value="10">10 seconds</option>
+              <option value="15">15 seconds</option>
+              <option value="20" selected>20 seconds (Default)</option>
+              <option value="30">30 seconds</option>
+              <option value="60">60 seconds</option>
+            </select>
+          </div>
+          <div>
+            <label for="selectWalls" class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">Barricades Each</label>
+            <select id="selectWalls" class="w-full rounded-xl bg-[#1f232e] border border-[#323747] px-3 py-2.5 text-xs font-medium text-white focus:outline-none focus:border-blue-500">
+              <option value="5">5 barricades</option>
+              <option value="7" selected>7 barricades (Default)</option>
+              <option value="10">10 barricades</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div class="px-5 py-3 border-t border-[#262a35] flex items-center justify-end gap-2 bg-[#13151b]">
+        <button id="cancelSetup" type="button" class="btn-control px-4 py-2.5 rounded-xl bg-[#222632] hover:bg-[#2b3040] text-xs font-semibold text-slate-200">Cancel</button>
+        <button id="startMatchBtn" type="button" class="btn-control px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white">Start Match</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Rules Modal -->
+  <div id="rulesModal" class="hidden fixed inset-0 z-40 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+    <div class="w-full max-w-lg rounded-2xl bg-[#16181f] border border-[#2c303d] shadow-2xl overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-[#262a35] flex items-center justify-between">
+        <h2 class="text-base font-bold text-white">King of the Hill — Official Rules</h2>
+        <button id="closeRulesModal" type="button" class="text-slate-400 hover:text-white p-1">✕</button>
+      </div>
+      <div class="p-5 space-y-3 text-xs sm:text-sm text-slate-300 leading-relaxed max-h-[70dvh] overflow-y-auto">
+        <p><strong class="text-white">Board &amp; Objective:</strong> Played on an <strong class="text-white">11×11 board</strong>. Four players start at the middle of their own edge (Red bottom, Green left, Blue top, Yellow right) and race to the <strong class="text-white">crown on the centre square</strong>. The first player to land on the centre square wins.</p>
+        <p><strong class="text-white">Per-Side Controls:</strong> Each player has their own control dock on their side of the board with <strong class="text-white">Move</strong>, <strong class="text-white">Wall H</strong>, and <strong class="text-white">Wall V</strong> buttons. Use the <strong class="text-white">Flip</strong> button in the header for flat-on-table 4-player play.</p>
+        <p><strong class="text-white">Barricades (7 each):</strong> Barricades span 2 squares, cannot overlap or cross existing barricades, and <strong class="text-white">no barricade may completely cut any active player off from the centre square</strong>. On touchscreen, press and hold on the board to preview your barricade, slide to aim, and release to drop it (drag off the board to cancel).</p>
+        <p><strong class="text-white">Jumping &amp; Diagonal Sidesteps:</strong> Jump straight over an orthogonally adjacent pawn unless blocked by a barricade, board edge, or <strong class="text-white">another pawn right behind it</strong>—you can't jump over two pawns. When blocked, step diagonally beside the adjacent pawn instead.</p>
+        <p><strong class="text-white">Turn Timer &amp; Elimination:</strong> Every turn has its own countdown timer. If yours runs out, your pawn takes <strong class="text-white">one step toward the centre</strong> for you. Run out <strong class="text-white">twice in a row</strong> and you're out of the game.</p>
+        <p><strong class="text-white">400-Turn Limit:</strong> If 400 turns pass without a winner, the active player closest to the centre wins.</p>
+      </div>
+      <div class="px-5 py-3 border-t border-[#262a35] flex justify-end bg-[#13151b]">
+        <button id="okRulesBtn" type="button" class="btn-control px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white">Got it</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Victory Modal -->
+  <div id="victoryModal" class="hidden fixed inset-0 z-40 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+    <div class="w-full max-w-md rounded-2xl bg-[#16181f] border border-[#2c303d] shadow-2xl overflow-hidden text-center">
+      <div class="p-6 space-y-3">
+        <div id="victoryBadge" class="w-16 h-16 mx-auto rounded-2xl flex items-center justify-center shadow-lg">
+          <svg width="34" height="34" viewBox="0 0 24 24" fill="currentColor" class="text-white">
+            <path d="M3 18h18v2H3v-2zm0-2l2-9 5 4 2-6 2 6 5-4 2 9H3z"/>
+          </svg>
+        </div>
+        <h2 id="victoryTitle" class="text-2xl font-extrabold text-white">Red Wins!</h2>
+        <p id="victoryReason" class="text-sm text-slate-300">First to claim the centre crown.</p>
+        <div id="victoryStandings" class="mt-4 bg-[#1d2028] border border-[#2c303d] rounded-xl p-3 text-left space-y-1.5 text-xs"></div>
+      </div>
+      <div class="px-5 py-3.5 border-t border-[#262a35] flex items-center justify-center gap-2.5 bg-[#13151b]">
+        <button id="victorySetupBtn" type="button" class="btn-control px-4 py-2.5 rounded-xl bg-[#222632] hover:bg-[#2b3040] text-xs font-semibold text-slate-200">Change Setup</button>
+        <button id="victoryRematchBtn" type="button" class="btn-control px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white">Play Again</button>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- Online Multiplayer Room Modal -->
+  <div id="onlineModal" class="hidden fixed inset-0 z-40 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+    <div class="w-full max-w-md rounded-2xl bg-[#16181f] border border-[#2c303d] shadow-2xl overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-[#262a35] flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <span id="onlineStatusDot" class="w-2.5 h-2.5 rounded-full bg-slate-500"></span>
+          <h2 class="text-base font-bold text-white">Online Multiplayer Room</h2>
+        </div>
+        <button id="closeOnlineModal" type="button" class="text-slate-400 hover:text-white p-1">✕</button>
+      </div>
+
+      <div id="onlineEntryView" class="p-5 space-y-4 text-sm">
+        <div>
+          <label for="inputPlayerName" class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">Your Name</label>
+          <input id="inputPlayerName" type="text" maxlength="14" value="Player" placeholder="Enter your name" class="w-full rounded-xl bg-[#1f232e] border border-[#323747] px-3 py-2.5 text-xs font-medium text-white focus:outline-none focus:border-emerald-500" />
+        </div>
+
+        <button id="btnCreateRoom" type="button" class="btn-control w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white">
+          Create New Room (Host)
+        </button>
+
+        <div class="flex items-center gap-2 text-[11px] text-slate-500">
+          <div class="flex-1 h-px bg-[#262a35]"></div>
+          <span>OR JOIN FRIEND'S ROOM</span>
+          <div class="flex-1 h-px bg-[#262a35]"></div>
+        </div>
+
+        <div class="flex gap-2">
+          <input id="inputRoomCode" type="text" maxlength="4" placeholder="CODE" class="flex-1 uppercase tracking-widest text-center rounded-xl bg-[#1f232e] border border-[#323747] px-3 py-2.5 text-sm font-bold text-white focus:outline-none focus:border-blue-500" />
+          <button id="btnJoinRoom" type="button" class="btn-control px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-xs font-bold text-white">
+            Join
+          </button>
+        </div>
+
+        <p id="onlineErrorMsg" class="hidden text-xs text-rose-400 text-center"></p>
+      </div>
+
+      <div id="onlineLobbyView" class="hidden p-5 space-y-4 text-sm">
+        <div class="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#1d2028] border border-[#2c303d]">
+          <div>
+            <div class="text-[10px] uppercase tracking-wider text-slate-400">Room Code</div>
+            <div id="lobbyCodeText" class="text-xl font-extrabold tracking-widest text-emerald-400">----</div>
+          </div>
+          <button id="btnCopyCode" type="button" class="btn-control px-3 py-2 rounded-lg bg-[#262b38] hover:bg-[#31384a] text-xs font-semibold text-white">
+            Copy Code
+          </button>
+        </div>
+
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Pick Your Side</span>
+            <span class="text-[11px] text-slate-500">Empty seats = AI Bots</span>
+          </div>
+          <div id="onlineSeatList" class="space-y-2"></div>
+        </div>
+
+        <div class="flex items-center justify-between gap-2 pt-1">
+          <button id="btnLeaveRoom" type="button" class="btn-control px-4 py-2.5 rounded-xl bg-[#222632] hover:bg-[#2b3040] text-xs font-semibold text-slate-200">
+            Leave Room
+          </button>
+          <button id="btnStartOnline" type="button" class="btn-control flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white">
+            Start Online Match
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      // ============================================================
+      // CONSTANTS & PLAYER DEFINITIONS
+      // ============================================================
+      const BOARD_SIZE = 11;
+      const CENTER = { r: 5, c: 5 };
+      const MAX_TURNS = 400;
+
+      // Clockwise order starting with Red (Bottom), matching the attached image colors & positions
+      const SEAT_DEFS = [
+        { id: 0, name: 'Red',    edge: 'Bottom', orientation: 'horizontal', start: { r: 10, c: 5 }, color: '#ef4444', glow: 'rgba(239,68,68,0.38)',  light: '#fca5a5', dir: [-1, 0] },
+        { id: 1, name: 'Green',  edge: 'Left',   orientation: 'vertical',   start: { r: 5,  c: 0 }, color: '#22c55e', glow: 'rgba(34,197,94,0.38)',  light: '#86efac', dir: [0, 1] },
+        { id: 2, name: 'Blue',   edge: 'Top',    orientation: 'horizontal', start: { r: 0,  c: 5 }, color: '#3b82f6', glow: 'rgba(59,130,246,0.38)', light: '#93c5fd', dir: [1, 0] },
+        { id: 3, name: 'Yellow', edge: 'Right',  orientation: 'vertical',   start: { r: 5,  c: 10}, color: '#facc15', glow: 'rgba(250,204,21,0.38)', light: '#fef08a', dir: [0, -1] }
+      ];
+
+      // ============================================================
+      // SOUND SYNTHESIZER (WEB AUDIO API)
+      // ============================================================
+      let audioCtx = null;
+      let soundMuted = false;
+
+      function ensureAudio() {
+        if (soundMuted) return null;
+        if (!audioCtx) {
+          const Ctx = window.AudioContext || window.webkitAudioContext;
+          if (Ctx) audioCtx = new Ctx();
+        }
+        if (audioCtx && audioCtx.state === 'suspended') {
+          audioCtx.resume().catch(() => {});
+        }
+        return audioCtx;
+      }
+
+      function playTone(freq, duration, type = 'sine', gainVal = 0.08, delay = 0) {
+        const ctx = ensureAudio();
+        if (!ctx) return;
+        const now = ctx.currentTime + delay;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now);
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.exponentialRampToValueAtTime(gainVal, now + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + duration + 0.02);
+      }
+
+      const SFX = {
+        step() { playTone(380, 0.09, 'triangle', 0.09); playTone(520, 0.07, 'sine', 0.05, 0.03); },
+        jump() { playTone(440, 0.08, 'triangle', 0.09); playTone(660, 0.11, 'triangle', 0.09, 0.05); },
+        wall() { playTone(165, 0.12, 'square', 0.06); playTone(115, 0.14, 'triangle', 0.09, 0.02); },
+        error() { playTone(150, 0.14, 'sawtooth', 0.06); },
+        tick() { playTone(840, 0.04, 'sine', 0.035); },
+        timeout() { playTone(320, 0.12, 'sawtooth', 0.07); playTone(240, 0.18, 'sawtooth', 0.07, 0.1); },
+        eliminate() { playTone(260, 0.15, 'sawtooth', 0.08); playTone(195, 0.2, 'sawtooth', 0.08, 0.12); playTone(130, 0.3, 'sawtooth', 0.08, 0.26); },
+        win() {
+          playTone(523.25, 0.18, 'triangle', 0.1, 0);
+          playTone(659.25, 0.18, 'triangle', 0.1, 0.11);
+          playTone(783.99, 0.22, 'triangle', 0.1, 0.22);
+          playTone(1046.5, 0.45, 'triangle', 0.12, 0.34);
+        }
+      };
+
+      // ============================================================
+      // GAME STATE
+      // ============================================================
+      let config = {
+        seatTypes: ['human', 'bot', 'bot', 'bot'],
+        turnSeconds: 20,
+        startingWalls: 7
+      };
+
+      let state = {
+        players: [],
+        hWalls: [],
+        vWalls: [],
+        wallList: [],
+        currentIdx: 0,
+        turnCount: 0,
+        timeLeft: 20,
+        paused: false,
+        gameOver: false,
+        winnerIds: [],
+        winReason: '',
+        mode: 'move', // 'move' | 'wallH' | 'wallV'
+        showGuides: true,
+        tabletopFlip: false,
+        hoverMove: null,
+        hoverWall: null,
+        pendingTouchWall: null, // locked preview for touch confirm
+        isTouchDragging: false,
+        validMoves: [],
+        distToCenter: [],
+        logs: [],
+        lastSecondTicked: null,
+        online: { active: false, ws: null, clientId: null, mySeat: null, roomCode: null, lobby: null }
+      };
+
+      let animations = {};
+      let aiTimerId = null;
+      let toastTimerId = null;
+      let lastFrameTime = performance.now();
+      let rafId = null;
+
+      // ============================================================
+      // DOM REFERENCES
+      // ============================================================
+      const canvas = document.getElementById('gameCanvas');
+      const ctx = canvas.getContext('2d');
+      const boardContainer = document.getElementById('boardContainer');
+      const tabletopGrid = document.getElementById('tabletopGrid');
+      const turnCounterEl = document.getElementById('turnCounter');
+      const timerTextEl = document.getElementById('timerText');
+      const timerPillEl = document.getElementById('timerPill');
+      const activeDotEl = document.getElementById('activeDot');
+      const statusBadgeEl = document.getElementById('statusBadge');
+      const statusTextEl = document.getElementById('statusText');
+      const hoverHintEl = document.getElementById('hoverHint');
+      const moveLogEl = document.getElementById('moveLog');
+      const mobileMoveLogEl = document.getElementById('mobileMoveLog');
+      const wallCountSummaryEl = document.getElementById('wallCountSummary');
+      const mobileWallSummaryEl = document.getElementById('mobileWallSummary');
+      const toastBoxEl = document.getElementById('toastBox');
+      const pauseOverlayEl = document.getElementById('pauseOverlay');
+
+
+      const btnTabletop = document.getElementById('btnTabletop');
+      const btnPause = document.getElementById('btnPause');
+      const pauseLabel = document.getElementById('pauseLabel');
+      const iconPause = document.getElementById('iconPause');
+      const btnResumeOverlay = document.getElementById('btnResumeOverlay');
+      const btnSound = document.getElementById('btnSound');
+      const iconSoundOn = document.getElementById('iconSoundOn');
+      const iconSoundOff = document.getElementById('iconSoundOff');
+      const btnMobileLog = document.getElementById('btnMobileLog');
+      const mobileLogModal = document.getElementById('mobileLogModal');
+      const btnRules = document.getElementById('btnRules');
+      const btnSetup = document.getElementById('btnSetup');
+      const toggleGuides = document.getElementById('toggleGuides');
+
+      const setupModal = document.getElementById('setupModal');
+      const seatConfigList = document.getElementById('seatConfigList');
+      const selectTimer = document.getElementById('selectTimer');
+      const selectWalls = document.getElementById('selectWalls');
+      const rulesModal = document.getElementById('rulesModal');
+      const victoryModal = document.getElementById('victoryModal');
+      const victoryBadge = document.getElementById('victoryBadge');
+      const victoryTitle = document.getElementById('victoryTitle');
+      const victoryReason = document.getElementById('victoryReason');
+      const victoryStandings = document.getElementById('victoryStandings');
+
+      // ============================================================
+      // RESPONSIVE BOARD GEOMETRY (OPTIMIZED FOR 6.5" MOBILE & DESKTOP)
+      // ============================================================
+      let metrics = { size: 320, pad: 8, gap: 5, cell: 24 };
+
+      function resizeCanvas() {
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const isSmall = vw < 640;
+
+        // Calculate max square size that fits cleanly between top/bottom docks & left/right docks
+        const sideDockW = isSmall ? 50 : 68;
+        const horizReserve = (isSmall ? 12 : 32) + sideDockW * 2 + (isSmall ? 12 : 16) + (vw >= 1024 ? 304 : 0);
+        const vertReserve = isSmall ? 204 : 230;
+        const maxBoardOuter = Math.min(520, Math.max(220, Math.min(vw - horizReserve, vh - vertReserve)));
+
+        boardContainer.style.width = maxBoardOuter + 'px';
+        boardContainer.style.height = maxBoardOuter + 'px';
+
+        const innerPad = isSmall ? 12 : 20;
+        const inner = Math.max(200, Math.floor(maxBoardOuter - innerPad));
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+        canvas.width = Math.floor(inner * dpr);
+        canvas.height = Math.floor(inner * dpr);
+        canvas.style.width = inner + 'px';
+        canvas.style.height = inner + 'px';
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        const pad = Math.max(5, Math.round(inner * 0.022));
+        const usable = inner - pad * 2;
+        const gap = Math.max(4, Math.round(usable / (BOARD_SIZE + 10 * 0.22) * 0.22));
+        const cell = (usable - gap * (BOARD_SIZE - 1)) / BOARD_SIZE;
+
+        metrics = { size: inner, pad, gap, cell };
+        drawBoard();
+      }
+
+      function cellTopLeft(r, c) {
+        return {
+          x: metrics.pad + c * (metrics.cell + metrics.gap),
+          y: metrics.pad + r * (metrics.cell + metrics.gap)
+        };
+      }
+
+      function cellCenter(r, c) {
+        const tl = cellTopLeft(r, c);
+        return { x: tl.x + metrics.cell / 2, y: tl.y + metrics.cell / 2 };
+      }
+
+      // ============================================================
+      // CORE RULES & PATHFINDING
+      // ============================================================
+      function create2D(rows, cols, val) {
+        return Array.from({ length: rows }, () => Array(cols).fill(val));
+      }
+
+      function inBounds(r, c) {
+        return r >= 0 && r < BOARD_SIZE && c >= 0 && c < BOARD_SIZE;
+      }
+
+      function isBlocked(r1, c1, r2, c2, hWalls = state.hWalls, vWalls = state.vWalls) {
+        if (!inBounds(r1, c1) || !inBounds(r2, c2)) return true;
+        if (r2 === r1 + 1 && c2 === c1) {
+          return (c1 < 10 && hWalls[r1][c1]) || (c1 > 0 && hWalls[r1][c1 - 1]);
+        }
+        if (r2 === r1 - 1 && c2 === c1) {
+          return (c1 < 10 && hWalls[r2][c1]) || (c1 > 0 && hWalls[r2][c1 - 1]);
+        }
+        if (c2 === c1 + 1 && r2 === r1) {
+          return (r1 < 10 && vWalls[r1][c1]) || (r1 > 0 && vWalls[r1 - 1][c1]);
+        }
+        if (c2 === c1 - 1 && r2 === r1) {
+          return (r1 < 10 && vWalls[r1][c2]) || (r1 > 0 && vWalls[r1 - 1][c2]);
+        }
+        return true;
+      }
+
+      function computeDistToCenter(hWalls = state.hWalls, vWalls = state.vWalls) {
+        const dist = create2D(BOARD_SIZE, BOARD_SIZE, Infinity);
+        const queue = [[CENTER.r, CENTER.c]];
+        dist[CENTER.r][CENTER.c] = 0;
+        let head = 0;
+        const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+
+        while (head < queue.length) {
+          const [r, c] = queue[head++];
+          const d = dist[r][c] + 1;
+          for (let i = 0; i < 4; i++) {
+            const nr = r + dirs[i][0];
+            const nc = c + dirs[i][1];
+            if (inBounds(nr, nc) && dist[nr][nc] === Infinity && !isBlocked(r, c, nr, nc, hWalls, vWalls)) {
+              dist[nr][nc] = d;
+              queue.push([nr, nc]);
+            }
+          }
+        }
+        return dist;
+      }
+
+      function isOccupiedByOther(r, c, excludePlayerId) {
+        for (const p of state.players) {
+          if (!p.eliminated && p.id !== excludePlayerId && p.r === r && p.c === c) {
+            return true;
+          }
+        }
+        return false;
+      }
+
+      function getValidPawnMoves(player) {
+        if (!player || player.eliminated) return [];
+        const moves = [];
+        const seen = new Set();
+        const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+
+        function addMove(r, c, kind) {
+          const key = r * 100 + c;
+          if (!seen.has(key)) {
+            seen.add(key);
+            moves.push({ r, c, kind });
+          }
+        }
+
+        for (const [dr, dc] of dirs) {
+          const nr = player.r + dr;
+          const nc = player.c + dc;
+          if (!inBounds(nr, nc) || isBlocked(player.r, player.c, nr, nc)) continue;
+
+          if (!isOccupiedByOther(nr, nc, player.id)) {
+            addMove(nr, nc, 'step');
+          } else {
+            const jr = nr + dr;
+            const jc = nc + dc;
+            const canStraightJump =
+              inBounds(jr, jc) &&
+              !isBlocked(nr, nc, jr, jc) &&
+              !isOccupiedByOther(jr, jc, player.id);
+
+            if (canStraightJump) {
+              addMove(jr, jc, 'jump');
+            } else {
+              const perpDirs = [[-dc, dr], [dc, -dr]];
+              for (const [pdr, pdc] of perpDirs) {
+                const diagR = nr + pdr;
+                const diagC = nc + pdc;
+                if (
+                  inBounds(diagR, diagC) &&
+                  !isBlocked(nr, nc, diagR, diagC) &&
+                  !isOccupiedByOther(diagR, diagC, player.id)
+                ) {
+                  addMove(diagR, diagC, 'diag');
+                }
+              }
+            }
+          }
+        }
+        return moves;
+      }
+
+      function validateWall(type, r, c, player) {
+        if (!player || player.wallsLeft <= 0) {
+          return { valid: false, reason: 'No barricades remaining' };
+        }
+        if (r < 0 || r >= BOARD_SIZE - 1 || c < 0 || c >= BOARD_SIZE - 1) {
+          return { valid: false, reason: 'Out of bounds' };
+        }
+        if (state.hWalls[r][c] || state.vWalls[r][c]) {
+          return { valid: false, reason: 'Overlaps or crosses an existing barricade' };
+        }
+        if (type === 'H') {
+          if ((c > 0 && state.hWalls[r][c - 1]) || (c < BOARD_SIZE - 2 && state.hWalls[r][c + 1])) {
+            return { valid: false, reason: 'Overlaps an existing horizontal barricade' };
+          }
+        } else {
+          if ((r > 0 && state.vWalls[r - 1][c]) || (r < BOARD_SIZE - 2 && state.vWalls[r + 1][c])) {
+            return { valid: false, reason: 'Overlaps an existing vertical barricade' };
+          }
+        }
+
+        if (type === 'H') state.hWalls[r][c] = true;
+        else state.vWalls[r][c] = true;
+
+        const dist = computeDistToCenter();
+        let blockedPlayer = null;
+        for (const p of state.players) {
+          if (!p.eliminated && dist[p.r][p.c] === Infinity) {
+            blockedPlayer = p;
+            break;
+          }
+        }
+
+        if (type === 'H') state.hWalls[r][c] = false;
+        else state.vWalls[r][c] = false;
+
+        if (blockedPlayer) {
+          return { valid: false, reason: `Cannot cut ${blockedPlayer.name} off from the centre` };
+        }
+        return { valid: true, reason: '' };
+      }
+
+      // ============================================================
+      // MATCH LIFECYCLE & TURN EXECUTION
+      // ============================================================
+      function initMatch() {
+        clearTimeout(aiTimerId);
+        aiTimerId = null;
+
+        state.players = SEAT_DEFS.map((def, idx) => ({
+          ...def,
+          isBot: config.seatTypes[idx] === 'bot',
+          r: def.start.r,
+          c: def.start.c,
+          wallsLeft: config.startingWalls,
+          consecutiveTimeouts: 0,
+          eliminated: false
+        }));
+
+        state.hWalls = create2D(BOARD_SIZE - 1, BOARD_SIZE - 1, false);
+        state.vWalls = create2D(BOARD_SIZE - 1, BOARD_SIZE - 1, false);
+        state.wallList = [];
+        state.currentIdx = 0;
+        state.turnCount = 0;
+        state.timeLeft = config.turnSeconds;
+        state.paused = false;
+        state.gameOver = false;
+        state.winnerIds = [];
+        state.winReason = '';
+        state.mode = 'move';
+        state.hoverMove = null;
+        state.hoverWall = null;
+        state.pendingTouchWall = null;
+        state.isTouchDragging = false;
+        state.logs = [];
+        state.lastSecondTicked = null;
+        animations = {};
+
+        state.distToCenter = computeDistToCenter();
+        state.validMoves = getValidPawnMoves(state.players[state.currentIdx]);
+
+        pauseOverlayEl.classList.add('hidden');
+        victoryModal.classList.add('hidden');
+        updatePauseButton();
+        addLog('Match started — first to the centre crown wins!', '#94a3b8');
+        renderUI();
+        resizeCanvas();
+        scheduleBotIfNeeded();
+      }
+
+      function addLog(text, color = '#cbd5e1') {
+        state.logs.unshift({ text, color, turn: state.turnCount });
+        if (state.logs.length > 60) state.logs.pop();
+        renderMoveLog();
+      }
+
+      function showToast(msg) {
+        toastBoxEl.textContent = msg;
+        toastBoxEl.classList.remove('hidden', 'toast-enter');
+        void toastBoxEl.offsetWidth;
+        toastBoxEl.classList.add('toast-enter');
+        clearTimeout(toastTimerId);
+        toastTimerId = setTimeout(() => {
+          toastBoxEl.classList.add('hidden');
+        }, 2600);
+      }
+
+      function coordLabel(r, c) {
+        return String.fromCharCode(65 + c) + (BOARD_SIZE - r);
+      }
+
+
+
+      function executePawnMove(r, c, kind = 'step', isTimeoutAuto = false) {
+        if (state.gameOver || state.paused) return;
+        if (state.online.active) {
+          if (state.currentIdx !== state.online.mySeat) return;
+          if (state.online.ws && state.online.ws.readyState === 1) {
+            state.online.ws.send(JSON.stringify({ type: 'move_pawn', r, c }));
+          }
+          return;
+        }
+        const p = state.players[state.currentIdx];
+        const prevR = p.r;
+        const prevC = p.c;
+
+        p.r = r;
+        p.c = c;
+        if (!isTimeoutAuto) {
+          p.consecutiveTimeouts = 0;
+        }
+
+        animations[p.id] = { fromR: prevR, fromC: prevC, toR: r, toC: c, t: 0 };
+
+        if (isTimeoutAuto) {
+          SFX.timeout();
+          addLog(`${p.name} timed out → auto-stepped to ${coordLabel(r, c)} (1/2)`, p.color);
+        } else {
+          if (kind === 'jump' || kind === 'diag') SFX.jump();
+          else SFX.step();
+          const verb = kind === 'jump' ? 'jumped to' : (kind === 'diag' ? 'sidestepped to' : 'moved to');
+          addLog(`${p.name} ${verb} ${coordLabel(r, c)}`, p.color);
+        }
+
+        finishTurn();
+      }
+
+      function executeWallPlacement(type, r, c) {
+        if (state.gameOver || state.paused) return;
+        if (state.online.active) {
+          if (state.currentIdx !== state.online.mySeat) return;
+          const check = validateWall(type, r, c, state.players[state.currentIdx]);
+          if (!check.valid) { SFX.error(); showToast(check.reason); return; }
+          if (state.online.ws && state.online.ws.readyState === 1) {
+            state.online.ws.send(JSON.stringify({ type: 'place_wall', wallType: type, r, c }));
+          }
+          state.mode = 'move';
+          return;
+        }
+        const p = state.players[state.currentIdx];
+        const check = validateWall(type, r, c, p);
+        if (!check.valid) {
+          SFX.error();
+          showToast(check.reason);
+          return;
+        }
+
+        if (type === 'H') state.hWalls[r][c] = true;
+        else state.vWalls[r][c] = true;
+
+        p.wallsLeft -= 1;
+        p.consecutiveTimeouts = 0;
+        state.wallList.push({ type, r, c, owner: p.id, color: p.color, light: p.light });
+        state.distToCenter = computeDistToCenter();
+
+        SFX.wall();
+        addLog(`${p.name} placed ${type === 'H' ? 'horizontal' : 'vertical'} barricade (${p.wallsLeft} left)`, p.color);
+        state.pendingTouchWall = null;
+        if (!p.isBot) state.mode = 'move';
+        finishTurn();
+      }
+
+      function handleTimeout() {
+        if (state.gameOver || state.paused) return;
+        const p = state.players[state.currentIdx];
+        p.consecutiveTimeouts += 1;
+
+        if (p.consecutiveTimeouts >= 2) {
+          p.eliminated = true;
+          SFX.eliminate();
+          addLog(`${p.name} timed out twice in a row — ELIMINATED!`, p.color);
+          showToast(`${p.name} ran out of time twice and is out!`);
+          finishTurn();
+        } else {
+          const moves = getValidPawnMoves(p);
+          if (moves.length > 0) {
+            let best = moves[0];
+            let bestScore = Infinity;
+            for (const m of moves) {
+              const d = state.distToCenter[m.r][m.c];
+              const manhattan = Math.abs(m.r - CENTER.r) + Math.abs(m.c - CENTER.c);
+              const score = d * 100 + manhattan;
+              if (score < bestScore) {
+                bestScore = score;
+                best = m;
+              }
+            }
+            showToast(`${p.name}'s time expired! Auto-stepped toward centre (1/2)`);
+            executePawnMove(best.r, best.c, best.kind, true);
+          } else {
+            SFX.timeout();
+            addLog(`${p.name} timed out with no legal step (1/2)`, p.color);
+            finishTurn();
+          }
+        }
+      }
+
+      function finishTurn() {
+        clearTimeout(aiTimerId);
+        aiTimerId = null;
+        state.turnCount += 1;
+        state.hoverMove = null;
+        state.hoverWall = null;
+        state.pendingTouchWall = null;
+        state.isTouchDragging = false;
+
+        const current = state.players[state.currentIdx];
+
+        if (!current.eliminated && current.r === CENTER.r && current.c === CENTER.c) {
+          endGame([current.id], `${current.name} reached the centre crown on Turn ${state.turnCount}!`);
+          return;
+        }
+
+        const activePlayers = state.players.filter(pl => !pl.eliminated);
+        if (activePlayers.length === 1) {
+          const sole = activePlayers[0];
+          endGame([sole.id], `${sole.name} is the last player standing on Turn ${state.turnCount}!`);
+          return;
+        }
+        if (activePlayers.length === 0) {
+          endGame([], 'All players were eliminated.');
+          return;
+        }
+
+        if (state.turnCount >= MAX_TURNS) {
+          let minD = Infinity;
+          for (const pl of activePlayers) {
+            const d = state.distToCenter[pl.r][pl.c];
+            if (d < minD) minD = d;
+          }
+          let contenders = activePlayers.filter(pl => state.distToCenter[pl.r][pl.c] === minD);
+          if (contenders.length > 1) {
+            let minMan = Infinity;
+            for (const pl of contenders) {
+              const m = Math.abs(pl.r - CENTER.r) + Math.abs(pl.c - CENTER.c);
+              if (m < minMan) minMan = m;
+            }
+            contenders = contenders.filter(pl => Math.abs(pl.r - CENTER.r) + Math.abs(pl.c - CENTER.c) === minMan);
+          }
+          const ids = contenders.map(pl => pl.id);
+          const names = contenders.map(pl => pl.name).join(' & ');
+          endGame(ids, `400 turns reached — ${names} finished closest to the centre (${minD} ${minD === 1 ? 'step' : 'steps'} away)!`);
+          return;
+        }
+
+        let nextIdx = (state.currentIdx + 1) % state.players.length;
+        while (state.players[nextIdx].eliminated) {
+          nextIdx = (nextIdx + 1) % state.players.length;
+        }
+        state.currentIdx = nextIdx;
+        state.mode = 'move';
+        state.timeLeft = config.turnSeconds;
+        state.lastSecondTicked = null;
+        state.validMoves = getValidPawnMoves(state.players[state.currentIdx]);
+
+        renderUI();
+        drawBoard();
+        scheduleBotIfNeeded();
+      }
+
+      function endGame(winnerIds, reason) {
+        state.gameOver = true;
+        state.winnerIds = winnerIds;
+        state.winReason = reason;
+        state.validMoves = [];
+        SFX.win();
+        addLog(reason, '#facc15');
+        renderUI();
+        drawBoard();
+        showVictoryModal();
+      }
+
+      // ============================================================
+      // SMART AI BOT
+      // ============================================================
+      function scheduleBotIfNeeded() {
+        if (state.gameOver || state.paused) return;
+        const p = state.players[state.currentIdx];
+        if (!p || !p.isBot || p.eliminated) return;
+
+        clearTimeout(aiTimerId);
+        const delay = 400 + Math.random() * 260;
+        aiTimerId = setTimeout(() => {
+          if (state.gameOver || state.paused) return;
+          if (state.players[state.currentIdx].id !== p.id) return;
+          runBotTurn(p);
+        }, delay);
+      }
+
+      function runBotTurn(bot) {
+        const moves = getValidPawnMoves(bot);
+        const myDist = state.distToCenter[bot.r][bot.c];
+
+        const winMove = moves.find(m => m.r === CENTER.r && m.c === CENTER.c);
+        if (winMove) {
+          executePawnMove(winMove.r, winMove.c, winMove.kind);
+          return;
+        }
+
+        let bestMove = null;
+        let bestMoveDist = Infinity;
+        let bestMoveScore = Infinity;
+        for (const m of moves) {
+          const d = state.distToCenter[m.r][m.c];
+          const man = Math.abs(m.r - CENTER.r) + Math.abs(m.c - CENTER.c);
+          const score = d * 100 + man * 3 + Math.random() * 1.2;
+          if (score < bestMoveScore) {
+            bestMoveScore = score;
+            bestMoveDist = d;
+            bestMove = m;
+          }
+        }
+
+        const opponents = state.players.filter(o => !o.eliminated && o.id !== bot.id);
+        let leader = null;
+        let leaderDist = Infinity;
+        for (const o of opponents) {
+          const d = state.distToCenter[o.r][o.c];
+          if (d < leaderDist) {
+            leaderDist = d;
+            leader = o;
+          }
+        }
+
+        const shouldConsiderWall =
+          bot.wallsLeft > 0 &&
+          leader &&
+          (leaderDist <= myDist || leaderDist <= 3) &&
+          bestMoveDist > 0;
+
+        if (shouldConsiderWall) {
+          const candidates = [];
+          const focusPoints = [
+            { r: leader.r, c: leader.c },
+            { r: Math.round((leader.r + CENTER.r) / 2), c: Math.round((leader.c + CENTER.c) / 2) }
+          ];
+          const seenC = new Set();
+
+          for (const fp of focusPoints) {
+            for (let dr = -2; dr <= 1; dr++) {
+              for (let dc = -2; dc <= 1; dc++) {
+                const wr = fp.r + dr;
+                const wc = fp.c + dc;
+                if (wr < 0 || wr >= BOARD_SIZE - 1 || wc < 0 || wc >= BOARD_SIZE - 1) continue;
+                for (const type of ['H', 'V']) {
+                  const key = `${type}_${wr}_${wc}`;
+                  if (seenC.has(key)) continue;
+                  seenC.add(key);
+
+                  if (state.hWalls[wr][wc] || state.vWalls[wr][wc]) continue;
+                  if (type === 'H' && ((wc > 0 && state.hWalls[wr][wc - 1]) || (wc < 9 && state.hWalls[wr][wc + 1]))) continue;
+                  if (type === 'V' && ((wr > 0 && state.vWalls[wr - 1][wc]) || (wr < 9 && state.vWalls[wr + 1][wc]))) continue;
+
+                  if (type === 'H') state.hWalls[wr][wc] = true;
+                  else state.vWalls[wr][wc] = true;
+
+                  const newDist = computeDistToCenter();
+                  let legal = true;
+                  for (const pl of state.players) {
+                    if (!pl.eliminated && newDist[pl.r][pl.c] === Infinity) {
+                      legal = false;
+                      break;
+                    }
+                  }
+
+                  if (legal) {
+                    const leaderGain = newDist[leader.r][leader.c] - leaderDist;
+                    const selfPenalty = newDist[bot.r][bot.c] - myDist;
+                    let otherGain = 0;
+                    for (const o of opponents) {
+                      if (o.id !== leader.id && state.distToCenter[o.r][o.c] <= myDist + 1) {
+                        otherGain += Math.max(0, newDist[o.r][o.c] - state.distToCenter[o.r][o.c]) * 0.35;
+                      }
+                    }
+                    const netValue = leaderGain * 1.4 + otherGain - selfPenalty * 1.5;
+                    if (leaderGain >= 2 && netValue >= 1.6) {
+                      candidates.push({ type, r: wr, c: wc, value: netValue + Math.random() * 0.35 });
+                    }
+                  }
+
+                  if (type === 'H') state.hWalls[wr][wc] = false;
+                  else state.vWalls[wr][wc] = false;
+                }
+              }
+            }
+          }
+
+          if (candidates.length > 0) {
+            candidates.sort((a, b) => b.value - a.value);
+            const bestWall = candidates[0];
+            if (leaderDist <= 2 || bestWall.value >= 2.6 || Math.random() < 0.65) {
+              executeWallPlacement(bestWall.type, bestWall.r, bestWall.c);
+              return;
+            }
+          }
+        }
+
+        if (bestMove) {
+          executePawnMove(bestMove.r, bestMove.c, bestMove.kind);
+        } else {
+          finishTurn();
+        }
+      }
+
+      // ============================================================
+      // CANVAS RENDERING
+      // ============================================================
+      function drawRoundedRect(x, y, w, h, r) {
+        ctx.beginPath();
+        ctx.moveTo(x + r, y);
+        ctx.arcTo(x + w, y, x + w, y + h, r);
+        ctx.arcTo(x + w, y + h, x, y + h, r);
+        ctx.arcTo(x, y + h, x, y, r);
+        ctx.arcTo(x, y, x + w, y, r);
+        ctx.closePath();
+      }
+
+      function drawCrown(cx, cy, size, fillStyle) {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.fillStyle = fillStyle;
+        const s = size / 24;
+        ctx.beginPath();
+        ctx.moveTo(-9 * s, 6 * s);
+        ctx.lineTo(-10 * s, -4 * s);
+        ctx.lineTo(-4.5 * s, 0.5 * s);
+        ctx.lineTo(0, -7 * s);
+        ctx.lineTo(4.5 * s, 0.5 * s);
+        ctx.lineTo(10 * s, -4 * s);
+        ctx.lineTo(9 * s, 6 * s);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.roundRect ? ctx.roundRect(-9 * s, 7.5 * s, 18 * s, 2.6 * s, 1.2 * s) : ctx.rect(-9 * s, 7.5 * s, 18 * s, 2.6 * s);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      function drawGuideArrow(def) {
+        const startC = cellCenter(def.start.r, def.start.c);
+        const endR = CENTER.r - def.dir[0] * 1.15;
+        const endC = CENTER.c - def.dir[1] * 1.15;
+        const endPos = {
+          x: metrics.pad + endC * (metrics.cell + metrics.gap) + metrics.cell / 2,
+          y: metrics.pad + endR * (metrics.cell + metrics.gap) + metrics.cell / 2
+        };
+
+        ctx.save();
+        ctx.strokeStyle = def.color;
+        ctx.fillStyle = def.color;
+        ctx.globalAlpha = 0.72;
+        ctx.lineWidth = Math.max(1.8, metrics.cell * 0.085);
+        ctx.lineCap = 'round';
+        ctx.setLineDash([0.5, Math.max(4.5, metrics.cell * 0.22)]);
+
+        ctx.beginPath();
+        ctx.moveTo(startC.x + def.dir[1] * metrics.cell * 0.48, startC.y + def.dir[0] * metrics.cell * 0.48);
+        ctx.lineTo(endPos.x - def.dir[1] * metrics.cell * 0.25, endPos.y - def.dir[0] * metrics.cell * 0.25);
+        ctx.stroke();
+
+        ctx.setLineDash([]);
+        const headLen = Math.max(5, metrics.cell * 0.22);
+        const angle = Math.atan2(def.dir[0], def.dir[1]);
+        ctx.translate(endPos.x, endPos.y);
+        ctx.rotate(angle);
+        ctx.beginPath();
+        ctx.moveTo(headLen * 0.45, 0);
+        ctx.lineTo(-headLen * 0.6, -headLen * 0.65);
+        ctx.lineTo(-headLen * 0.6, headLen * 0.65);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
+      function drawWallShape(type, r, c, fillStyle, borderStyle, isInvalid = false, alpha = 1) {
+        const tl = cellTopLeft(r, c);
+        const len = metrics.cell * 2 + metrics.gap;
+        const thick = Math.max(4.5, metrics.gap * 0.84);
+        const rad = thick / 2;
+
+        let x, y, w, h;
+        if (type === 'H') {
+          x = tl.x + 1;
+          y = tl.y + metrics.cell + (metrics.gap - thick) / 2;
+          w = len - 2;
+          h = thick;
+        } else {
+          x = tl.x + metrics.cell + (metrics.gap - thick) / 2;
+          y = tl.y + 1;
+          w = thick;
+          h = len - 2;
+        }
+
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.shadowColor = 'rgba(0,0,0,0.55)';
+        ctx.shadowBlur = 5;
+        drawRoundedRect(x, y, w, h, rad);
+        ctx.fillStyle = fillStyle;
+        ctx.fill();
+
+        if (borderStyle) {
+          ctx.shadowBlur = 0;
+          if (isInvalid) ctx.setLineDash([4, 3]);
+          ctx.strokeStyle = borderStyle;
+          ctx.lineWidth = isInvalid ? 1.5 : 1;
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+
+        if (isInvalid) {
+          const cx = x + w / 2;
+          const cy = y + h / 2;
+          const s = Math.max(3, thick * 0.45);
+          ctx.shadowBlur = 0;
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 1.6;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(cx - s, cy - s);
+          ctx.lineTo(cx + s, cy + s);
+          ctx.moveTo(cx + s, cy - s);
+          ctx.lineTo(cx - s, cy + s);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      function drawBoard() {
+        const { size, cell } = metrics;
+        ctx.clearRect(0, 0, size, size);
+
+        ctx.fillStyle = '#181a20';
+        drawRoundedRect(0, 0, size, size, 10);
+        ctx.fill();
+
+        const tileRadius = Math.max(3, Math.round(cell * 0.16));
+        const activePlayer = state.players[state.currentIdx];
+
+        for (let r = 0; r < BOARD_SIZE; r++) {
+          for (let c = 0; c < BOARD_SIZE; c++) {
+            const tl = cellTopLeft(r, c);
+            const isCenter = (r === CENTER.r && c === CENTER.c);
+
+            drawRoundedRect(tl.x, tl.y, cell, cell, tileRadius);
+            if (isCenter) {
+              ctx.fillStyle = '#3c3f4a';
+              ctx.fill();
+              ctx.strokeStyle = '#525766';
+              ctx.lineWidth = 1.2;
+              ctx.stroke();
+            } else {
+              ctx.fillStyle = '#262830';
+              ctx.fill();
+            }
+          }
+        }
+
+        if (state.showGuides) {
+          for (const def of SEAT_DEFS) {
+            const pl = state.players[def.id];
+            if (!pl || !pl.eliminated) {
+              drawGuideArrow(def);
+            }
+          }
+        }
+
+        const cc = cellCenter(CENTER.r, CENTER.c);
+        drawCrown(cc.x, cc.y, cell * 0.62, '#f8fafc');
+
+        if (!state.gameOver && !state.paused && activePlayer && !activePlayer.isBot && (!state.online.active || activePlayer.id === state.online.mySeat) && state.mode === 'move') {
+          for (const mv of state.validMoves) {
+            const tl = cellTopLeft(mv.r, mv.c);
+            const isHovered = state.hoverMove && state.hoverMove.r === mv.r && state.hoverMove.c === mv.c;
+
+            ctx.save();
+            drawRoundedRect(tl.x + 1, tl.y + 1, cell - 2, cell - 2, tileRadius);
+            ctx.fillStyle = activePlayer.color;
+            ctx.globalAlpha = isHovered ? 0.36 : 0.18;
+            ctx.fill();
+
+            ctx.globalAlpha = isHovered ? 0.95 : 0.6;
+            ctx.strokeStyle = activePlayer.color;
+            ctx.lineWidth = isHovered ? 2.2 : 1.5;
+            ctx.stroke();
+
+            const mc = cellCenter(mv.r, mv.c);
+            ctx.beginPath();
+            ctx.arc(mc.x, mc.y, isHovered ? cell * 0.2 : cell * 0.13, 0, Math.PI * 2);
+            ctx.fillStyle = activePlayer.light;
+            ctx.globalAlpha = isHovered ? 0.95 : 0.78;
+            ctx.fill();
+            ctx.restore();
+          }
+        }
+
+        for (const w of state.wallList) {
+          drawWallShape(w.type, w.r, w.c, w.color, w.light, false, 1);
+        }
+
+        const previewWall = state.pendingTouchWall || state.hoverWall;
+        if (previewWall && !state.gameOver && !state.paused && activePlayer && !activePlayer.isBot) {
+          if (previewWall.valid) {
+            drawWallShape(previewWall.type, previewWall.r, previewWall.c, activePlayer.color, activePlayer.light, false, 0.72);
+          } else {
+            drawWallShape(previewWall.type, previewWall.r, previewWall.c, '#450a0a', '#f87171', true, 0.85);
+          }
+        }
+
+        for (const p of state.players) {
+          if (p.eliminated) continue;
+          let pos;
+          const anim = animations[p.id];
+          if (anim && anim.t < 1) {
+            const ease = 1 - Math.pow(1 - anim.t, 3);
+            const p1 = cellCenter(anim.fromR, anim.fromC);
+            const p2 = cellCenter(anim.toR, anim.toC);
+            pos = {
+              x: p1.x + (p2.x - p1.x) * ease,
+              y: p1.y + (p2.y - p1.y) * ease
+            };
+          } else {
+            pos = cellCenter(p.r, p.c);
+          }
+
+          const radius = cell * 0.35;
+          const isTurn = !state.gameOver && state.currentIdx === p.id;
+
+          ctx.save();
+          if (isTurn) {
+            const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 240);
+            ctx.beginPath();
+            ctx.arc(pos.x, pos.y, radius + 2.8 + pulse * 2.2, 0, Math.PI * 2);
+            ctx.strokeStyle = p.color;
+            ctx.lineWidth = 2;
+            ctx.globalAlpha = 0.45 + pulse * 0.45;
+            ctx.stroke();
+            ctx.globalAlpha = 1;
+          }
+
+          ctx.shadowColor = 'rgba(0,0,0,0.55)';
+          ctx.shadowBlur = 6;
+          ctx.shadowOffsetY = 1.5;
+
+          const grad = ctx.createRadialGradient(
+            pos.x - radius * 0.3, pos.y - radius * 0.3, radius * 0.1,
+            pos.x, pos.y, radius
+          );
+          grad.addColorStop(0, p.light);
+          grad.addColorStop(0.55, p.color);
+          grad.addColorStop(1, p.color);
+
+          ctx.beginPath();
+          ctx.arc(pos.x, pos.y, radius, 0, Math.PI * 2);
+          ctx.fillStyle = grad;
+          ctx.fill();
+
+          ctx.shadowBlur = 0;
+          ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+          ctx.lineWidth = 1.1;
+          ctx.stroke();
+
+          if (p.r === CENTER.r && p.c === CENTER.c) {
+            drawCrown(pos.x, pos.y, radius * 1.15, '#111827');
+          }
+          ctx.restore();
+        }
+      }
+
+      // ============================================================
+      // POINTER & TOUCHSCREEN INTERACTION
+      // ============================================================
+      function getCanvasCoords(evt) {
+        const rect = canvas.getBoundingClientRect();
+        return {
+          x: evt.clientX - rect.left,
+          y: evt.clientY - rect.top
+        };
+      }
+
+      function computePointerTarget(x, y, isTouch = false) {
+        const p = state.players[state.currentIdx];
+        if (!p || p.isBot || state.gameOver || state.paused || (state.online.active && p.id !== state.online.mySeat)) {
+          return { move: null, wall: null };
+        }
+
+        const { pad, cell, gap } = metrics;
+        const step = cell + gap;
+        // Slight vertical finger offset when dragging a wall on touch so the user sees it clearly
+        const adjY = (isTouch && state.mode !== 'move') ? (y - 22) : y;
+        const fx = (x - pad) / step;
+        const fy = (adjY - pad) / step;
+
+        function nearestWall(type) {
+          let wr, wc;
+          if (type === 'H') {
+            wr = Math.round(fy - 1);
+            wc = Math.floor(fx - 0.5);
+          } else {
+            wr = Math.floor(fy - 0.5);
+            wc = Math.round(fx - 1);
+          }
+          wr = Math.max(0, Math.min(BOARD_SIZE - 2, wr));
+          wc = Math.max(0, Math.min(BOARD_SIZE - 2, wc));
+          const check = validateWall(type, wr, wc, p);
+          return { type, r: wr, c: wc, valid: check.valid, reason: check.reason };
+        }
+
+        if (state.mode === 'wallH') {
+          return { move: null, wall: nearestWall('H') };
+        }
+        if (state.mode === 'wallV') {
+          return { move: null, wall: nearestWall('V') };
+        }
+
+        // MOVE MODE: exact cell match first, then generous touch snap for 6.5" phones
+        const col = Math.floor(fx);
+        const row = Math.floor(fy);
+        if (row >= 0 && row < BOARD_SIZE && col >= 0 && col < BOARD_SIZE) {
+          const exact = state.validMoves.find(m => m.r === row && m.c === col);
+          if (exact) return { move: exact, wall: null };
+        }
+
+        if (isTouch) {
+          let closest = null;
+          let bestDist = cell * 0.85;
+          for (const mv of state.validMoves) {
+            const mc = cellCenter(mv.r, mv.c);
+            const d = Math.hypot(mc.x - x, mc.y - y);
+            if (d < bestDist) {
+              bestDist = d;
+              closest = mv;
+            }
+          }
+          if (closest) return { move: closest, wall: null };
+        }
+
+        return { move: null, wall: null };
+      }
+
+      function isInsideCanvas(x, y) {
+        return x >= -12 && x <= metrics.size + 12 && y >= -12 && y <= metrics.size + 12;
+      }
+
+      canvas.addEventListener('pointerdown', (evt) => {
+        ensureAudio();
+        const isTouch = evt.pointerType === 'touch';
+        const { x, y } = getCanvasCoords(evt);
+        const target = computePointerTarget(x, y, isTouch);
+
+        if (state.mode === 'move') {
+          if (target.move) {
+            executePawnMove(target.move.r, target.move.c, target.move.kind);
+          }
+          return;
+        }
+
+        // Wall placement mode: on touch, hold & drag to preview, release to drop
+        if (isTouch) {
+          try { canvas.setPointerCapture(evt.pointerId); } catch (_) {}
+          state.isTouchDragging = true;
+          state.pendingTouchWall = target.wall;
+          state.hoverWall = target.wall;
+          if (target.wall) {
+            statusTextEl.textContent = target.wall.valid
+              ? 'Release to drop barricade (drag off board to cancel)'
+              : target.wall.reason;
+          }
+        } else if (target.wall) {
+          executeWallPlacement(target.wall.type, target.wall.r, target.wall.c);
+        }
+      });
+
+      canvas.addEventListener('pointermove', (evt) => {
+        const isTouch = evt.pointerType === 'touch';
+        if (isTouch && !state.isTouchDragging) return;
+
+        const { x, y } = getCanvasCoords(evt);
+
+        if (isTouch && state.mode !== 'move') {
+          if (!isInsideCanvas(x, y)) {
+            state.pendingTouchWall = null;
+            state.hoverWall = null;
+            statusTextEl.textContent = 'Release outside board to cancel';
+            return;
+          }
+          const target = computePointerTarget(x, y, true);
+          state.pendingTouchWall = target.wall;
+          state.hoverWall = target.wall;
+          if (target.wall) {
+            statusTextEl.textContent = target.wall.valid
+              ? 'Release to drop barricade (drag off board to cancel)'
+              : target.wall.reason;
+          }
+          return;
+        }
+
+        const target = computePointerTarget(x, y, false);
+        state.hoverMove = target.move;
+        state.hoverWall = target.wall;
+
+        if (target.move) {
+          hoverHintEl.textContent = `Move to ${coordLabel(target.move.r, target.move.c)}`;
+          hoverHintEl.className = 'text-[11px] text-emerald-400 hidden sm:inline';
+        } else if (target.wall) {
+          if (target.wall.valid) {
+            hoverHintEl.textContent = `Place ${target.wall.type === 'H' ? 'Horizontal' : 'Vertical'} Barricade`;
+            hoverHintEl.className = 'text-[11px] text-amber-400 hidden sm:inline';
+          } else {
+            hoverHintEl.textContent = target.wall.reason;
+            hoverHintEl.className = 'text-[11px] text-rose-400 hidden sm:inline';
+          }
+        } else {
+          hoverHintEl.textContent = state.mode === 'move' ? 'Tap a highlighted square' : 'Hold & drop on board to place';
+          hoverHintEl.className = 'text-[11px] text-slate-400 hidden sm:inline';
+        }
+      });
+
+      canvas.addEventListener('pointerup', (evt) => {
+        if (!state.isTouchDragging) return;
+        state.isTouchDragging = false;
+        try { canvas.releasePointerCapture(evt.pointerId); } catch (_) {}
+
+        const { x, y } = getCanvasCoords(evt);
+        const wallToDrop = state.pendingTouchWall;
+        state.pendingTouchWall = null;
+        state.hoverWall = null;
+
+        if (!isInsideCanvas(x, y) || !wallToDrop) {
+          renderUI();
+          return;
+        }
+
+        if (wallToDrop.valid) {
+          executeWallPlacement(wallToDrop.type, wallToDrop.r, wallToDrop.c);
+        } else {
+          SFX.error();
+          showToast(wallToDrop.reason);
+          renderUI();
+        }
+      });
+
+      canvas.addEventListener('pointercancel', (evt) => {
+        if (!state.isTouchDragging) return;
+        state.isTouchDragging = false;
+        try { canvas.releasePointerCapture(evt.pointerId); } catch (_) {}
+        state.pendingTouchWall = null;
+        state.hoverWall = null;
+        renderUI();
+      });
+
+      canvas.addEventListener('pointerleave', () => {
+        state.hoverMove = null;
+        if (!state.isTouchDragging) {
+          state.hoverWall = null;
+        }
+      });
+
+      // ============================================================
+      // MAIN ANIMATION & TIMER LOOP
+      // ============================================================
+      function tick(now) {
+        const dt = Math.min(0.1, (now - lastFrameTime) / 1000);
+        lastFrameTime = now;
+
+        for (const id of Object.keys(animations)) {
+          const anim = animations[id];
+          if (anim.t < 1) {
+            anim.t = Math.min(1, anim.t + dt * 5.5);
+          }
+        }
+
+        if (!state.gameOver && !state.paused) {
+          state.timeLeft = Math.max(0, state.timeLeft - dt);
+          const ceilSec = Math.ceil(state.timeLeft);
+          if (ceilSec <= 5 && ceilSec >= 1 && state.lastSecondTicked !== ceilSec) {
+            const active = state.players[state.currentIdx];
+            if (active && !active.isBot) SFX.tick();
+            state.lastSecondTicked = ceilSec;
+          }
+          updateTimerDisplay();
+
+          if (state.timeLeft <= 0 && !state.online.active) {
+            handleTimeout();
+          }
+        }
+
+        drawBoard();
+        rafId = requestAnimationFrame(tick);
+      }
+
+      function updateTimerDisplay() {
+        const secs = state.timeLeft;
+        timerTextEl.textContent = secs.toFixed(1) + 's';
+        if (secs <= 5 && !state.gameOver) {
+          timerPillEl.classList.add('border-rose-500/70', 'bg-rose-950/40');
+          timerTextEl.classList.add('text-rose-400');
+          timerTextEl.classList.remove('text-white');
+        } else {
+          timerPillEl.classList.remove('border-rose-500/70', 'bg-rose-950/40');
+          timerTextEl.classList.remove('text-rose-400');
+          timerTextEl.classList.add('text-white');
+        }
+
+        const activeBar = document.getElementById(`pbar-${state.currentIdx}`);
+        if (activeBar) {
+          const pct = Math.max(0, Math.min(100, (state.timeLeft / config.turnSeconds) * 100));
+          if (SEAT_DEFS[state.currentIdx].orientation === 'vertical') {
+            activeBar.style.height = pct + '%';
+          } else {
+            activeBar.style.width = pct + '%';
+          }
+        }
+      }
+
+      // ============================================================
+      // PER-SIDE PLAYER CONTROL DOCKS & UI RENDERING
+      // ============================================================
+      function setMode(newMode) {
+        if (newMode === 'move') {
+          state.pendingTouchWall = null;
+          state.hoverWall = null;
+        }
+        state.mode = newMode;
+        hoverHintEl.textContent = newMode === 'move' ? 'Tap a highlighted square' : 'Hold & drop on board to place';
+        renderSideDocks();
+      }
+
+      function renderSideDocks() {
+        for (const p of state.players) {
+          const dock = document.getElementById(`dock-${p.id}`);
+          if (!dock) continue;
+
+          const isTurn = !state.gameOver && state.currentIdx === p.id;
+          const canControl = isTurn && !p.isBot && !state.paused && !p.eliminated && (!state.online.active || p.id === state.online.mySeat);
+          const dist = p.eliminated ? '—' : state.distToCenter[p.r][p.c];
+          const pct = isTurn ? (state.timeLeft / config.turnSeconds) * 100 : 0;
+
+          dock.classList.toggle('inactive-dock', !isTurn && !p.eliminated);
+          dock.classList.toggle('eliminated-dock', p.eliminated);
+
+          if (isTurn) {
+            dock.style.borderColor = p.color;
+            dock.style.boxShadow = `0 0 0 1px ${p.color}, 0 6px 20px ${p.glow}`;
+          } else {
+            dock.style.borderColor = '#262a35';
+            dock.style.boxShadow = 'none';
+          }
+
+          const btnCls = (modeKey) => {
+            const active = canControl && state.mode === modeKey;
+            if (active) {
+              return 'dock-btn rounded-lg font-bold text-white border';
+            }
+            return 'dock-btn rounded-lg font-semibold text-slate-300 bg-[#20242e] hover:bg-[#2a2f3d] border border-[#303545]';
+          };
+
+          const activeBtnStyle = (modeKey) => {
+            if (canControl && state.mode === modeKey) {
+              return `background:${p.color}; border-color:${p.light}; color:${p.id === 3 ? '#111827' : '#ffffff'};`;
+            }
+            return '';
+          };
+
+          const strikeHtml = p.eliminated
+            ? `<span class="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-400 text-[10px] font-bold">OUT</span>`
+            : (p.consecutiveTimeouts === 1
+                ? `<span class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-bold">1/2</span>`
+                : '');
+
+          // In online mode, only show action buttons on this player's own side dock
+          const showControls = !state.online.active || p.id === state.online.mySeat;
+          const roleTag = state.online.active
+            ? (p.id === state.online.mySeat ? 'You' : (p.isBot ? 'Bot' : 'Online'))
+            : (p.isBot ? 'Bot' : 'Human');
+
+          if (p.orientation === 'horizontal') {
+            // Top (Blue) & Bottom (Red) horizontal control bars
+            const horizButtonsHtml = showControls ? `
+                <div class="flex items-center gap-1.5">
+                  <button type="button" data-player="${p.id}" data-action="move" ${!canControl ? 'disabled' : ''} class="${btnCls('move')} h-9 sm:h-9 px-2.5 sm:px-3 text-[11px] sm:text-xs flex items-center gap-1" style="${activeBtnStyle('move')}">
+                    <span>Move</span>
+                  </button>
+                  <button type="button" data-player="${p.id}" data-action="wallH" ${(!canControl || p.wallsLeft <= 0) ? 'disabled' : ''} class="${btnCls('wallH')} h-9 sm:h-9 px-2.5 sm:px-3 text-[11px] sm:text-xs flex items-center gap-1" style="${activeBtnStyle('wallH')}">
+                    <span class="font-mono text-xs leading-none">━</span>
+                    <span class="hidden xs:inline sm:inline">Wall H</span>
+                  </button>
+                  <button type="button" data-player="${p.id}" data-action="wallV" ${(!canControl || p.wallsLeft <= 0) ? 'disabled' : ''} class="${btnCls('wallV')} h-9 sm:h-9 px-2.5 sm:px-3 text-[11px] sm:text-xs flex items-center gap-1" style="${activeBtnStyle('wallV')}">
+                    <span class="font-mono text-xs leading-none">┃</span>
+                    <span class="hidden xs:inline sm:inline">Wall V</span>
+                  </button>
+                </div>` : `
+                <div class="text-[11px] font-medium ${isTurn ? 'text-white' : 'text-slate-500'}">
+                  ${p.eliminated ? 'Eliminated' : (isTurn ? 'Playing turn…' : 'Waiting')}
+                </div>`;
+
+            dock.innerHTML = `
+              <div class="flex items-center justify-between gap-2 flex-wrap sm:flex-nowrap">
+                <div class="flex items-center gap-2 min-w-0">
+                  <span class="w-3 h-3 rounded-full shrink-0" style="background:${p.color}"></span>
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-1.5">
+                      <span class="text-xs sm:text-sm font-bold text-white leading-none">${p.name}</span>
+                      <span class="text-[10px] text-slate-400">${roleTag}</span>
+                      ${strikeHtml}
+                    </div>
+                    <div class="text-[10px] text-slate-400 tabular-nums mt-0.5">
+                      <span class="font-semibold" style="color:${p.light}">${p.wallsLeft}</span> walls · <span>${p.eliminated ? 'Out' : dist + (dist === 1 ? ' step' : ' steps')}</span>
+                    </div>
+                  </div>
+                </div>
+                ${horizButtonsHtml}
+              </div>
+              <div class="h-1 w-full rounded-full bg-[#252936] overflow-hidden mt-1.5">
+                <div id="pbar-${p.id}" class="h-full rounded-full transition-[width] duration-75" style="width:${pct}%; background:${p.color};"></div>
+              </div>
+            `;
+          } else {
+            // Left (Green) & Right (Yellow) vertical control bars
+            const vertButtonsHtml = showControls ? `
+                <div class="flex flex-col items-center gap-1.5 w-full">
+                  <button type="button" data-player="${p.id}" data-action="move" title="${p.name}: Move" ${!canControl ? 'disabled' : ''} class="${btnCls('move')} w-full h-9 sm:h-10 text-[10px] sm:text-[11px] flex flex-col items-center justify-center leading-none" style="${activeBtnStyle('move')}">
+                    <span>Move</span>
+                  </button>
+                  <button type="button" data-player="${p.id}" data-action="wallH" title="${p.name}: Horizontal Wall" ${(!canControl || p.wallsLeft <= 0) ? 'disabled' : ''} class="${btnCls('wallH')} w-full h-9 sm:h-10 text-[10px] sm:text-[11px] flex flex-col items-center justify-center leading-tight" style="${activeBtnStyle('wallH')}">
+                    <span class="font-mono text-xs leading-none">━</span>
+                    <span class="text-[9px]">H</span>
+                  </button>
+                  <button type="button" data-player="${p.id}" data-action="wallV" title="${p.name}: Vertical Wall" ${(!canControl || p.wallsLeft <= 0) ? 'disabled' : ''} class="${btnCls('wallV')} w-full h-9 sm:h-10 text-[10px] sm:text-[11px] flex flex-col items-center justify-center leading-tight" style="${activeBtnStyle('wallV')}">
+                    <span class="font-mono text-xs leading-none">┃</span>
+                    <span class="text-[9px]">V</span>
+                  </button>
+                </div>` : `
+                <div class="flex flex-col items-center justify-center text-center px-0.5">
+                  <span class="text-[9px] font-semibold ${isTurn ? 'text-white' : 'text-slate-500'}">${p.eliminated ? 'OUT' : (isTurn ? 'TURN' : 'WAIT')}</span>
+                </div>`;
+
+            dock.innerHTML = `
+              <div class="dock-inner w-full h-full flex flex-col items-center justify-between gap-1.5">
+                <div class="flex flex-col items-center text-center gap-0.5">
+                  <span class="w-3 h-3 rounded-full shrink-0" style="background:${p.color}"></span>
+                  <span class="text-[10px] sm:text-[11px] font-bold text-white leading-tight truncate max-w-full">${p.name}</span>
+                  <span class="text-[9px] text-slate-400 leading-none">${roleTag}</span>
+                  ${strikeHtml}
+                </div>
+                ${vertButtonsHtml}
+                <div class="flex flex-col items-center gap-1 w-full">
+                  <div class="text-[10px] font-bold tabular-nums leading-none" style="color:${p.light}" title="Barricades left">${p.wallsLeft}W</div>
+                  <div class="text-[9px] text-slate-400 tabular-nums leading-none">${p.eliminated ? 'OUT' : dist + 'st'}</div>
+                  <div class="w-1.5 h-8 sm:h-10 rounded-full bg-[#252936] overflow-hidden flex items-end">
+                    <div id="pbar-${p.id}" class="w-full rounded-full transition-[height] duration-75" style="height:${pct}%; background:${p.color};"></div>
+                  </div>
+                </div>
+              </div>
+            `;
+          }
+
+          dock.querySelectorAll('button[data-action]').forEach(btn => {
+            btn.addEventListener('click', () => {
+              ensureAudio();
+              const playerId = Number(btn.dataset.player);
+              if (playerId !== state.currentIdx || state.gameOver || state.paused) return;
+              const act = btn.dataset.action;
+              setMode(act);
+            });
+          });
+        }
+      }
+
+      function renderUI() {
+        turnCounterEl.textContent = `${state.turnCount}/${MAX_TURNS}`;
+        const wallText = `${state.wallList.length} ${state.wallList.length === 1 ? 'wall' : 'walls'} placed`;
+        wallCountSummaryEl.textContent = wallText;
+        mobileWallSummaryEl.textContent = wallText;
+
+        const active = state.players[state.currentIdx];
+        if (active) {
+          activeDotEl.style.backgroundColor = active.color;
+          statusBadgeEl.style.backgroundColor = active.color;
+        }
+
+        if (state.gameOver) {
+          statusTextEl.textContent = state.winReason;
+        } else if (active) {
+          statusTextEl.textContent = active.isBot
+            ? `${active.name} (Bot) is thinking…`
+            : `${active.name}'s turn — tap a square or use ${active.edge} controls`;
+        }
+
+        renderSideDocks();
+        updateTimerDisplay();
+      }
+
+      function renderMoveLog() {
+        const html = state.logs.map(item => `
+          <div class="flex items-start gap-2 py-0.5 border-b border-[#20232d]/60 last:border-0">
+            <span class="text-[10px] text-slate-500 tabular-nums shrink-0 mt-0.5">#${item.turn}</span>
+            <span class="leading-snug" style="color:${item.color}">${item.text}</span>
+          </div>
+        `).join('');
+        moveLogEl.innerHTML = html;
+        mobileMoveLogEl.innerHTML = html;
+      }
+
+      function showVictoryModal() {
+        const firstWinner = state.players.find(p => state.winnerIds.includes(p.id));
+        victoryBadge.style.backgroundColor = firstWinner ? firstWinner.color : '#475569';
+        victoryTitle.textContent = state.winnerIds.length > 1
+          ? `${state.winnerIds.map(id => state.players[id].name).join(' & ')} Tie!`
+          : (firstWinner ? `${firstWinner.name} Wins!` : 'Match Over');
+        victoryReason.textContent = state.winReason;
+
+        const sorted = [...state.players].sort((a, b) => {
+          const aWin = state.winnerIds.includes(a.id) ? 0 : 1;
+          const bWin = state.winnerIds.includes(b.id) ? 0 : 1;
+          if (aWin !== bWin) return aWin - bWin;
+          if (a.eliminated !== b.eliminated) return a.eliminated ? 1 : -1;
+          return state.distToCenter[a.r][a.c] - state.distToCenter[b.r][b.c];
+        });
+
+        victoryStandings.innerHTML = sorted.map((p, idx) => {
+          const d = p.eliminated ? 'Eliminated' : (state.distToCenter[p.r][p.c] === 0 ? 'On Crown' : `${state.distToCenter[p.r][p.c]} steps away`);
+          return `
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-2">
+                <span class="text-slate-500 font-semibold w-4">${idx + 1}.</span>
+                <span class="w-2.5 h-2.5 rounded-full" style="background:${p.color}"></span>
+                <span class="font-semibold text-white">${p.name}</span>
+                <span class="text-slate-500">(${p.isBot ? 'Bot' : 'Human'})</span>
+              </div>
+              <div class="text-slate-300 tabular-nums">${d} · ${p.wallsLeft}W</div>
+            </div>
+          `;
+        }).join('');
+
+        victoryModal.classList.remove('hidden');
+      }
+
+      // ============================================================
+      // SETUP MODAL LOGIC
+      // ============================================================
+      let draftSeatTypes = [...config.seatTypes];
+
+      function renderSeatConfig() {
+        seatConfigList.innerHTML = SEAT_DEFS.map((def, idx) => {
+          const isBot = draftSeatTypes[idx] === 'bot';
+          return `
+            <div class="flex items-center justify-between px-3 py-2 rounded-xl bg-[#1d2028] border border-[#2c303d]">
+              <div class="flex items-center gap-2.5">
+                <span class="w-3.5 h-3.5 rounded-full" style="background:${def.color}"></span>
+                <div>
+                  <div class="text-xs font-bold text-white">${def.name}</div>
+                  <div class="text-[10px] text-slate-400">${def.edge} Side</div>
+                </div>
+              </div>
+              <div class="flex items-center gap-1 bg-[#14161c] p-0.5 rounded-lg border border-[#292d3a]">
+                <button type="button" data-seat="${idx}" data-role="human" class="seat-toggle px-3 py-1.5 rounded-md text-[11px] font-semibold ${!isBot ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'}">Human</button>
+                <button type="button" data-seat="${idx}" data-role="bot" class="seat-toggle px-3 py-1.5 rounded-md text-[11px] font-semibold ${isBot ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'}">Bot</button>
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        seatConfigList.querySelectorAll('.seat-toggle').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const seatIdx = Number(btn.dataset.seat);
+            draftSeatTypes[seatIdx] = btn.dataset.role;
+            renderSeatConfig();
+          });
+        });
+      }
+
+      function openSetupModal() {
+        draftSeatTypes = [...config.seatTypes];
+        selectTimer.value = String(config.turnSeconds);
+        selectWalls.value = String(config.startingWalls);
+        renderSeatConfig();
+        setupModal.classList.remove('hidden');
+      }
+
+      function togglePause() {
+        if (state.gameOver) return;
+        state.paused = !state.paused;
+        if (state.paused) {
+          clearTimeout(aiTimerId);
+          pauseOverlayEl.classList.remove('hidden');
+        } else {
+          pauseOverlayEl.classList.add('hidden');
+          lastFrameTime = performance.now();
+          scheduleBotIfNeeded();
+        }
+        updatePauseButton();
+        renderSideDocks();
+      }
+
+      function updatePauseButton() {
+        if (state.paused) {
+          pauseLabel.textContent = 'Resume';
+          iconPause.innerHTML = '<path d="M8 5v14l11-7z"/>';
+        } else {
+          pauseLabel.textContent = 'Pause';
+          iconPause.innerHTML = '<path d="M6 5h4v14H6zm8 0h4v14h-4z"/>';
+        }
+      }
+
+      // ============================================================
+      // EVENT LISTENERS
+      // ============================================================
+      btnTabletop.addEventListener('click', () => {
+        state.tabletopFlip = !state.tabletopFlip;
+        tabletopGrid.classList.toggle('tabletop-mode', state.tabletopFlip);
+        btnTabletop.classList.toggle('bg-blue-600', state.tabletopFlip);
+        btnTabletop.classList.toggle('text-white', state.tabletopFlip);
+        btnTabletop.classList.toggle('border-blue-500', state.tabletopFlip);
+        showToast(state.tabletopFlip ? 'Tabletop Flip ON — controls face each edge' : 'Tabletop Flip OFF');
+      });
+
+      btnPause.addEventListener('click', togglePause);
+      btnResumeOverlay.addEventListener('click', togglePause);
+
+      btnSound.addEventListener('click', () => {
+        soundMuted = !soundMuted;
+        iconSoundOn.classList.toggle('hidden', soundMuted);
+        iconSoundOff.classList.toggle('hidden', !soundMuted);
+        if (!soundMuted) ensureAudio();
+      });
+
+      btnMobileLog.addEventListener('click', () => mobileLogModal.classList.remove('hidden'));
+      document.getElementById('closeMobileLog').addEventListener('click', () => mobileLogModal.classList.add('hidden'));
+
+      btnRules.addEventListener('click', () => rulesModal.classList.remove('hidden'));
+      document.getElementById('closeRulesModal').addEventListener('click', () => rulesModal.classList.add('hidden'));
+      document.getElementById('okRulesBtn').addEventListener('click', () => rulesModal.classList.add('hidden'));
+
+      btnSetup.addEventListener('click', openSetupModal);
+      document.getElementById('closeSetupModal').addEventListener('click', () => setupModal.classList.add('hidden'));
+      document.getElementById('cancelSetup').addEventListener('click', () => setupModal.classList.add('hidden'));
+
+      document.getElementById('presetSolo').addEventListener('click', () => {
+        draftSeatTypes = ['human', 'bot', 'bot', 'bot'];
+        renderSeatConfig();
+      });
+      document.getElementById('presetPassPlay').addEventListener('click', () => {
+        draftSeatTypes = ['human', 'human', 'human', 'human'];
+        renderSeatConfig();
+      });
+      document.getElementById('presetBots').addEventListener('click', () => {
+        draftSeatTypes = ['bot', 'bot', 'bot', 'bot'];
+        renderSeatConfig();
+      });
+
+      document.getElementById('startMatchBtn').addEventListener('click', () => {
+        ensureAudio();
+        config.seatTypes = [...draftSeatTypes];
+        config.turnSeconds = Number(selectTimer.value) || 20;
+        config.startingWalls = Number(selectWalls.value) || 7;
+        setupModal.classList.add('hidden');
+        initMatch();
+      });
+
+      document.getElementById('victoryRematchBtn').addEventListener('click', () => {
+        victoryModal.classList.add('hidden');
+        initMatch();
+      });
+      document.getElementById('victorySetupBtn').addEventListener('click', () => {
+        victoryModal.classList.add('hidden');
+        openSetupModal();
+      });
+
+      toggleGuides.addEventListener('change', (e) => {
+        state.showGuides = e.target.checked;
+        drawBoard();
+      });
+
+      window.addEventListener('keydown', (e) => {
+        if (!setupModal.classList.contains('hidden') || !rulesModal.classList.contains('hidden') || !victoryModal.classList.contains('hidden') || !mobileLogModal.classList.contains('hidden')) {
+          if (e.key === 'Escape') {
+            setupModal.classList.add('hidden');
+            rulesModal.classList.add('hidden');
+            victoryModal.classList.add('hidden');
+            mobileLogModal.classList.add('hidden');
+          }
+          return;
+        }
+
+        const key = e.key.toLowerCase();
+        if (key === 'p') { togglePause(); return; }
+        if (key === 'h') { setMode('wallH'); return; }
+        if (key === 'v') { setMode('wallV'); return; }
+        if (key === 'r') { setMode(state.mode === 'wallH' ? 'wallV' : 'wallH'); return; }
+        if (key === 'm' || key === 'escape') { setMode('move'); return; }
+
+        const active = state.players[state.currentIdx];
+        if (!active || active.isBot || state.paused || state.gameOver) return;
+
+        const dirMap = {
+          arrowup: [-1, 0], w: [-1, 0],
+          arrowdown: [1, 0], s: [1, 0],
+          arrowleft: [0, -1], a: [0, -1],
+          arrowright: [0, 1], d: [0, 1]
+        };
+        if (dirMap[key]) {
+          e.preventDefault();
+          const [dr, dc] = dirMap[key];
+          const match = state.validMoves.find(m =>
+            (m.r === active.r + dr && m.c === active.c + dc) ||
+            (m.r === active.r + dr * 2 && m.c === active.c + dc * 2)
+          );
+          if (match) {
+            ensureAudio();
+            executePawnMove(match.r, match.c, match.kind);
+          }
+        }
+      });
+
+
+      // ============================================================
+      // ONLINE MULTIPLAYER WEBSOCKET CLIENT
+      // ============================================================
+      const onlineModal = document.getElementById('onlineModal');
+      const onlineStatusDot = document.getElementById('onlineStatusDot');
+      const onlineEntryView = document.getElementById('onlineEntryView');
+      const onlineLobbyView = document.getElementById('onlineLobbyView');
+      const inputPlayerName = document.getElementById('inputPlayerName');
+      const inputRoomCode = document.getElementById('inputRoomCode');
+      const onlineErrorMsg = document.getElementById('onlineErrorMsg');
+      const lobbyCodeText = document.getElementById('lobbyCodeText');
+      const onlineSeatList = document.getElementById('onlineSeatList');
+      const btnStartOnline = document.getElementById('btnStartOnline');
+
+      function showOnlineError(msg) {
+        onlineErrorMsg.textContent = msg;
+        onlineErrorMsg.classList.remove('hidden');
+      }
+
+      function connectOnline(onOpenSend) {
+        onlineErrorMsg.classList.add('hidden');
+        if (state.online.ws && state.online.ws.readyState === 1) {
+          state.online.ws.send(JSON.stringify(onOpenSend));
+          return;
+        }
+        const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const ws = new WebSocket(`${proto}//${location.host}`);
+        state.online.ws = ws;
+
+        ws.addEventListener('open', () => {
+          onlineStatusDot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400';
+          ws.send(JSON.stringify(onOpenSend));
+        });
+
+        ws.addEventListener('error', () => {
+          onlineStatusDot.className = 'w-2.5 h-2.5 rounded-full bg-rose-500';
+          showOnlineError('Could not connect to server. Run "npm start" or host on Render/Railway.');
+        });
+
+        ws.addEventListener('close', () => {
+          onlineStatusDot.className = 'w-2.5 h-2.5 rounded-full bg-slate-500';
+          if (state.online.active) {
+            showToast('Disconnected from online room');
+            state.online.active = false;
+          }
+        });
+
+        ws.addEventListener('message', (evt) => {
+          let msg;
+          try { msg = JSON.parse(evt.data); } catch { return; }
+
+          if (msg.type === 'error') {
+            showOnlineError(msg.message);
+            showToast(msg.message);
+            return;
+          }
+          if (msg.type === 'room_joined') {
+            state.online.clientId = msg.clientId;
+            state.online.mySeat = msg.mySeat;
+            state.online.roomCode = msg.lobby.code;
+            state.online.lobby = msg.lobby;
+            renderOnlineLobby();
+            return;
+          }
+          if (msg.type === 'seat_assigned') {
+            state.online.mySeat = msg.mySeat;
+            renderOnlineLobby();
+            return;
+          }
+          if (msg.type === 'lobby_update') {
+            state.online.lobby = msg.lobby;
+            renderOnlineLobby();
+            return;
+          }
+          if (msg.type === 'game_state') {
+            applyServerState(msg.state, msg.lobby);
+          }
+        });
+      }
+
+      function renderOnlineLobby() {
+        const lb = state.online.lobby;
+        if (!lb) return;
+        onlineEntryView.classList.add('hidden');
+        onlineLobbyView.classList.remove('hidden');
+        lobbyCodeText.textContent = lb.code;
+
+        const isHost = lb.hostClientId === state.online.clientId;
+        btnStartOnline.classList.toggle('hidden', !isHost);
+
+        onlineSeatList.innerHTML = lb.seats.map((seat) => {
+          const isMine = seat.seatId === state.online.mySeat;
+          const taken = Boolean(seat.clientId);
+          return `
+            <div class="flex items-center justify-between px-3 py-2 rounded-xl bg-[#1d2028] border ${isMine ? 'border-emerald-500' : 'border-[#2c303d]'}">
+              <div class="flex items-center gap-2.5">
+                <span class="w-3.5 h-3.5 rounded-full" style="background:${seat.color}"></span>
+                <div>
+                  <div class="text-xs font-bold text-white">${seat.name} <span class="text-slate-400 font-normal">(${seat.edge})</span></div>
+                  <div class="text-[11px] ${taken ? 'text-emerald-400' : 'text-slate-500'}">${taken ? (seat.playerName + (isMine ? ' (You)' : '')) : 'Open (AI Bot if empty)'}</div>
+                </div>
+              </div>
+              ${!taken ? `<button type="button" data-pick="${seat.seatId}" class="pick-seat-btn px-2.5 py-1 rounded-lg bg-[#262b38] hover:bg-blue-600 text-[11px] font-semibold text-white">Sit Here</button>` : ''}
+            </div>
+          `;
+        }).join('');
+
+        onlineSeatList.querySelectorAll('.pick-seat-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            if (state.online.ws && state.online.ws.readyState === 1) {
+              state.online.ws.send(JSON.stringify({ type: 'pick_seat', seatId: Number(btn.dataset.pick) }));
+            }
+          });
+        });
+      }
+
+      function applyServerState(srv, lobby) {
+        clearTimeout(aiTimerId);
+        state.online.active = true;
+        state.online.lobby = lobby;
+        onlineModal.classList.add('hidden');
+        victoryModal.classList.add('hidden');
+
+        config.turnSeconds = srv.turnSeconds;
+        config.startingWalls = srv.startingWalls;
+
+        state.players = srv.players.map((sp) => ({
+          ...SEAT_DEFS[sp.id],
+          ...sp
+        }));
+        state.hWalls = srv.hWalls;
+        state.vWalls = srv.vWalls;
+        state.wallList = srv.wallList;
+        state.currentIdx = srv.currentIdx;
+        state.turnCount = srv.turnCount;
+        state.timeLeft = srv.timeLeft;
+        state.paused = false;
+        state.gameOver = srv.gameOver;
+        state.winnerIds = srv.winnerIds;
+        state.winReason = srv.winReason;
+        state.mode = 'move';
+        state.hoverMove = null;
+        state.hoverWall = null;
+        state.pendingTouchWall = null;
+        state.distToCenter = computeDistToCenter();
+        state.validMoves = getValidPawnMoves(state.players[state.currentIdx]);
+
+        if (srv.lastEvent) {
+          const ev = srv.lastEvent;
+          if (ev.fromR !== undefined && ev.toR !== undefined) {
+            animations[ev.playerId] = { fromR: ev.fromR, fromC: ev.fromC, toR: ev.toR, toC: ev.toC, t: 0 };
+          }
+          if (ev.type === 'move') SFX.step();
+          else if (ev.type === 'wall') SFX.wall();
+          else if (ev.type === 'timeout_step') SFX.timeout();
+          else if (ev.type === 'eliminate') SFX.eliminate();
+          if (ev.text) addLog(ev.text, ev.playerId !== undefined ? SEAT_DEFS[ev.playerId].color : '#94a3b8');
+        }
+
+        renderUI();
+        drawBoard();
+        if (state.gameOver) {
+          SFX.win();
+          showVictoryModal();
+        }
+      }
+
+      document.getElementById('btnOnline').addEventListener('click', () => {
+        onlineModal.classList.remove('hidden');
+      });
+      document.getElementById('closeOnlineModal').addEventListener('click', () => {
+        onlineModal.classList.add('hidden');
+      });
+      document.getElementById('btnCreateRoom').addEventListener('click', () => {
+        connectOnline({
+          type: 'create_room',
+          playerName: inputPlayerName.value.trim() || 'Host',
+          turnSeconds: config.turnSeconds,
+          startingWalls: config.startingWalls
+        });
+      });
+      document.getElementById('btnJoinRoom').addEventListener('click', () => {
+        const code = inputRoomCode.value.trim().toUpperCase();
+        if (code.length < 4) { showOnlineError('Enter a 4-letter room code.'); return; }
+        connectOnline({
+          type: 'join_room',
+          code,
+          playerName: inputPlayerName.value.trim() || 'Player'
+        });
+      });
+      document.getElementById('btnCopyCode').addEventListener('click', () => {
+        const code = lobbyCodeText.textContent;
+        if (navigator.clipboard) {
+          navigator.clipboard.writeText(code).catch(() => {});
+        }
+        showToast(`Copied room code: ${code}`);
+      });
+      document.getElementById('btnStartOnline').addEventListener('click', () => {
+        if (state.online.ws && state.online.ws.readyState === 1) {
+          state.online.ws.send(JSON.stringify({
+            type: 'start_game',
+            turnSeconds: config.turnSeconds,
+            startingWalls: config.startingWalls
+          }));
+        }
+      });
+      document.getElementById('btnLeaveRoom').addEventListener('click', () => {
+        if (state.online.ws) state.online.ws.close();
+        state.online = { active: false, ws: null, clientId: null, mySeat: null, roomCode: null, lobby: null };
+        onlineLobbyView.classList.add('hidden');
+        onlineEntryView.classList.remove('hidden');
+        onlineModal.classList.add('hidden');
+        initMatch();
+      });
+
+      window.addEventListener('resize', resizeCanvas);
+
+      window.onload = () => {
+        initMatch();
+        resizeCanvas();
+        lastFrameTime = performance.now();
+        if (rafId) cancelAnimationFrame(rafId);
+        rafId = requestAnimationFrame(tick);
+      };
+    })();
+  </script>
+</body>
+</html>
